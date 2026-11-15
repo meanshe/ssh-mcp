@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "ssh": {
+      "command": "/opt/ssh-mcp/ssh-mcp",
+      "args": ["serve"],
+      "env": {
+        "SSH_MCP_DEFAULT_USER": "pi",
+        "SSH_MCP_IDENTITY_FILE": "~/.ssh/id_ed25519_ssh_mcp",
+        "SSH_MCP_KNOWN_HOSTS_FILE": "~/.ssh/ssh_mcp_known_hosts",
+        "SSH_MCP_SSH_CONFIG_FILE": "~/.ssh/config",
+        "SSH_MCP_SESSION_TTL_S": "1800",
+        "SSH_MCP_MAX_SESSIONS": "16",
+        "SSH_MCP_STRICT_HOST_KEY": "accept-new",
+        "SSH_MCP_LOG_LEVEL": "info"
+      }
+    }
+  }
+}
