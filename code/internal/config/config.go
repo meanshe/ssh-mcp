@@ -22,7 +22,7 @@ type Config struct {
 	KnownHostsFile    string        // ~/.ssh/ssh_mcp_known_hosts
 	SSHConfigFile     string        // ~/.ssh/config，用于解析主机别名
 	ConnectTimeout    time.Duration // 15s
-	ExecTimeout       time.Duration // 60s
+	ExecTimeout       time.Duration // 120s
 	SessionTTL        time.Duration // 30m   空闲上限
 	MaxLifetime       time.Duration // 4h    绝对上限
 	MaxSessions       int           // 16
@@ -39,6 +39,17 @@ type Config struct {
 	DefaultKeyType    string        // ed25519 | rsa
 	BootstrapPassword string        // 一次性读取项，用后立即 Unsetenv，不进 redact()
 
+	// MaxSyncBytes 是单次同步/回推允许传输的最大总字节数。
+	// 0 表示不限制。超限时整体拒绝，不做部分传输。
+	MaxSyncBytes int64
+
+	// SyncExclude 是同步/回推默认排除的路径模式（glob，按路径匹配）。
+	SyncExclude []string
+
+	// LocalRoot 是本地镜像的根目录，所有 ssh_sync / ssh_push 的本地路径
+	// 都必须落在这个目录内，防止越界读写任意本地文件。
+	LocalRoot string
+
 	// BootstrapPasswordEnv 是读取一次性引导密码的环境变量名。
 	BootstrapPasswordEnv string
 }
@@ -47,7 +58,7 @@ type Config struct {
 const (
 	defaultPort            = 22
 	defaultConnectTimeout  = 15
-	defaultExecTimeout     = 60
+	defaultExecTimeout     = 120
 	defaultSessionTTL      = 1800
 	defaultMaxLifetime     = 14400
 	defaultMaxSessions     = 16
@@ -61,10 +72,16 @@ const (
 	defaultLogLevel        = "info"
 	defaultHistorySize     = 20
 	defaultKeyType         = "ed25519"
+	defaultMaxSyncBytes    = int64(256 * 1024 * 1024)
 	defaultIdentityFile    = "~/.ssh/id_ed25519_ssh_mcp"
 	defaultKnownHostsFile  = "~/.ssh/ssh_mcp_known_hosts"
 	defaultSSHConfigFile   = "~/.ssh/config"
 	bootstrapPasswordEnvID = "SSH_MCP_BOOTSTRAP_PASSWORD"
+
+	// defaultSyncExclude 是同步与回推的默认排除模式。
+	// .remote-ssh.json 是插件自身的工作区标记，README.md 是占位文件，
+	// 两者都不应参与镜像，避免把元数据同步到目标机。
+	defaultSyncExclude = ".git/**,.remote-ssh.json,**/.remote-ssh.json,README.md,**/README.md"
 )
 
 // Load 按 env > config.env > 默认值 的优先级加载配置。
@@ -97,9 +114,31 @@ func Load(path string) (*Config, error) {
 		HistorySize:          defaultHistorySize,
 		DefaultKeyType:       defaultKeyType,
 		BootstrapPasswordEnv: bootstrapPasswordEnvID,
+		MaxSyncBytes:         defaultMaxSyncBytes,
+		SyncExclude:          splitList(defaultSyncExclude),
+		LocalRoot:            defaultLocalRoot(),
+	}
+
+	// 字节数：支持纯数字或 10M / 512K / 1G 形式。
+	bytesVal := func(key, env string, dst *int64) error {
+		raw, ok := os.LookupEnv(env)
+		if !ok {
+			if v, ok := fileVals[key]; ok {
+				raw = v
+			} else {
+				return nil
+			}
+		}
+		n, err := ParseBytes(strings.TrimSpace(raw))
+		if err != nil {
+			return fmt.Errorf("配置 %s=%q 不是合法字节数", key, raw)
+		}
+		*dst = n
+		return nil
 	}
 
 	// 取值辅助：文件值优先作为 base，环境变量覆盖。
+	syncExcludeRaw := ""
 	str := func(key, env string, dst *string) {
 		if v, ok := os.LookupEnv(env); ok {
 			*dst = v
@@ -149,6 +188,8 @@ func Load(path string) (*Config, error) {
 	str("SSH_MCP_STRICT_HOST_KEY", "SSH_MCP_STRICT_HOST_KEY", &c.StrictHostKey)
 	str("SSH_MCP_LOG_LEVEL", "SSH_MCP_LOG_LEVEL", &c.LogLevel)
 	str("SSH_MCP_DEFAULT_KEY_TYPE", "SSH_MCP_DEFAULT_KEY_TYPE", &c.DefaultKeyType)
+	str("SSH_MCP_LOCAL_ROOT", "SSH_MCP_LOCAL_ROOT", &c.LocalRoot)
+	str("SSH_MCP_SYNC_EXCLUDE", "SSH_MCP_SYNC_EXCLUDE", &syncExcludeRaw)
 
 	if err := num("SSH_MCP_DEFAULT_PORT", "SSH_MCP_DEFAULT_PORT", &c.DefaultPort); err != nil {
 		return nil, err
@@ -166,6 +207,9 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	if err := num("SSH_MCP_HISTORY_SIZE", "SSH_MCP_HISTORY_SIZE", &c.HistorySize); err != nil {
+		return nil, err
+	}
+	if err := bytesVal("SSH_MCP_MAX_SYNC_BYTES", "SSH_MCP_MAX_SYNC_BYTES", &c.MaxSyncBytes); err != nil {
 		return nil, err
 	}
 	if err := secs("SSH_MCP_CONNECT_TIMEOUT_S", "SSH_MCP_CONNECT_TIMEOUT_S", &c.ConnectTimeout); err != nil {
@@ -218,7 +262,62 @@ func Load(path string) (*Config, error) {
 	c.IdentityFile = ExpandHome(c.IdentityFile)
 	c.KnownHostsFile = ExpandHome(c.KnownHostsFile)
 	c.SSHConfigFile = ExpandHome(c.SSHConfigFile)
+	c.LocalRoot = ExpandHome(c.LocalRoot)
+	if syncExcludeRaw != "" {
+		c.SyncExclude = splitList(syncExcludeRaw)
+	}
 	return c, nil
+}
+
+// splitList 按逗号切分并去掉空白项。
+func splitList(s string) []string {
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if v := strings.TrimSpace(p); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// ParseBytes 解析字节数，支持 1024 / 10K / 512M / 1G 等形式。
+// 纯数字按字节解析；带单位按 1024 进制解析。
+func ParseBytes(s string) (int64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, fmt.Errorf("空字符串")
+	}
+	upper := strings.ToUpper(s)
+	multiplier := int64(1)
+	switch {
+	case strings.HasSuffix(upper, "K"):
+		multiplier = 1024
+		upper = strings.TrimSuffix(upper, "K")
+	case strings.HasSuffix(upper, "M"):
+		multiplier = 1024 * 1024
+		upper = strings.TrimSuffix(upper, "M")
+	case strings.HasSuffix(upper, "G"):
+		multiplier = 1024 * 1024 * 1024
+		upper = strings.TrimSuffix(upper, "G")
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(upper), 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	if n < 0 {
+		return 0, fmt.Errorf("不能为负数")
+	}
+	return n * multiplier, nil
+}
+
+// defaultLocalRoot 返回默认本地镜像根目录：~/.ssh-mcp/workspace。
+func defaultLocalRoot() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(".", ".ssh-mcp", "workspace")
+	}
+	return filepath.Join(home, ".ssh-mcp", "workspace")
 }
 
 // LookupFileValue 在配置候选文件里查找 key，返回其值与是否找到。
@@ -262,6 +361,9 @@ func (c *Config) Redact() map[string]any {
 		"log_level":           c.LogLevel,
 		"history_size":        c.HistorySize,
 		"default_key_type":    c.DefaultKeyType,
+		"max_sync_bytes":      c.MaxSyncBytes,
+		"sync_exclude":        c.SyncExclude,
+		"local_root":          c.LocalRoot,
 		// BootstrapPassword 刻意不出现在这里。
 	}
 }

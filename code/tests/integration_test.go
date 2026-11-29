@@ -116,7 +116,7 @@ func structured(t *testing.T, res *sdk.CallToolResult) map[string]any {
 // U12：框架装配 —— 5 个工具注册、schema 推断
 // ---------------------------------------------------------------------------
 
-func TestToolsListRegistersFiveTools(t *testing.T) {
+func TestToolsListRegistersSeventeenTools(t *testing.T) {
 	rt, _ := newTestRuntime(t, nil)
 	cs := connectMCP(t, rt)
 
@@ -126,12 +126,12 @@ func TestToolsListRegistersFiveTools(t *testing.T) {
 	}
 
 	want := map[string]bool{
-		"ssh_start":   false,
-		"ssh_exec":    false,
-		"ssh_close":   false,
-		"ssh_list":    false,
-		"ssh_hosts":   false,
-		"ssh_install": false,
+		"ssh_start": false, "ssh_exec": false, "ssh_close": false,
+		"ssh_list": false, "ssh_hosts": false, "ssh_install": false,
+		"ssh_kill": false, "ssh_ls": false, "ssh_cat": false,
+		"ssh_write": false, "ssh_grep": false, "ssh_glob": false,
+		"ssh_mkdir": false, "ssh_delete": false, "ssh_move": false,
+		"ssh_sync": false, "ssh_push": false,
 	}
 
 	for _, tool := range list.Tools {
@@ -152,8 +152,8 @@ func TestToolsListRegistersFiveTools(t *testing.T) {
 		}
 	}
 
-	if len(list.Tools) != 6 {
-		t.Errorf("工具总数应为 6，实际 %d", len(list.Tools))
+	if len(list.Tools) != 17 {
+		t.Errorf("工具总数应为 17，实际 %d", len(list.Tools))
 	}
 }
 

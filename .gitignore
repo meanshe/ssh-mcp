@@ -28,11 +28,9 @@ go.work.sum
 # env file
 .env
 
-# 构建产物
+# 构建产物（构建入口在根目录，产物统一在根目录 dist/）
 /bin/
 /dist/
-code/bin/
-code/dist/
 
 # 编辑器与工具产生的备份文件
 *.bak

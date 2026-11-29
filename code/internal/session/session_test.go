@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"testing"
 	"time"
@@ -56,6 +57,20 @@ func (f *fakeTransport) Exec(ctx context.Context, command string, opts sshx.Exec
 		return fn(ctx, command)
 	}
 	return sshx.ExecResult{RC: 0, Stdout: "ok\n", OK: true}, nil
+}
+
+func (f *fakeTransport) ExecWithInput(ctx context.Context, command string, stdin io.Reader, opts sshx.ExecOptions) (sshx.ExecResult, error) {
+	f.mu.Lock()
+	fn := f.execFn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, command)
+	}
+	return sshx.ExecResult{RC: 0, OK: true}, nil
+}
+
+func (f *fakeTransport) KillRemote(ctx context.Context, pgidFile, pidFile, metaFile string) bool {
+	return true
 }
 
 func (f *fakeTransport) IsAlive() bool {

@@ -27,14 +27,14 @@ ssh-mcp [命令] [参数]
 
 ```bash
 $ ssh-mcp version
-ssh-mcp 0.4.0
+ssh-mcp 0.5.0
   commit:     abc1234
   build_time: 2026-11-15T08:00:00Z
   go:         go1.26.8
   platform:   linux/arm64
 
 $ ssh-mcp version --short
-0.4.0
+0.5.0
 ```
 
 版本号、commit、构建时间由编译期 `-ldflags` 注入（见 `Makefile`），
@@ -58,6 +58,18 @@ $ ssh-mcp token --path X    # 指定 token 文件路径
 - token 文件权限 `0600`，父目录 `0700`。
 - 默认行为是**复用**已有 token；不存在才生成 —— 客户端不必重新配置。
 - `serve --http` 启动时若 token 不存在会**自动生成**，无需手工执行。
+
+### Windows 双击运行
+
+直接双击 `bin\ssh-mcp.exe` 即可启动 HTTP 服务。程序按 stdin/stdout 是否为控制台自动分流：
+
+| 启动方式 | stdin/stdout | 行为 |
+|---|---|---|
+| 双击 exe / 终端直接敲 `ssh-mcp` | 控制台字符设备 | 以 `http://127.0.0.1:8080` 常驻，屏幕打印 token 与可直接复制的 MCP 配置 |
+| MCP 客户端拉起（`args: ["serve"]`） | 匿名管道 | stdio 模式，协议通道纯净 |
+| stdout 重定向到文件 | 普通文件 | stdio 模式，不污染重定向内容 |
+
+双击窗口打印的接入配置与 `.mcp.json.http.example` 一致，复制进 MCP 客户端即可连接；按 Ctrl+C 或关闭窗口停止服务。显式指定 `serve` 子命令始终按参数走对应模式，不受自动分流影响。
 
 ### `ssh-mcp serve`
 
@@ -139,12 +151,36 @@ ssh-mcp token --show
 
 | 工具 | 作用 | 关键参数 |
 |---|---|---|
+**会话生命周期（6 个）**
+
+| 工具 | 作用 | 关键参数 |
+|---|---|---|
 | `ssh_start` | 创建或复用 SSH 会话 | `host`（IP **或 `~/.ssh/config` 里的 Host 别名**）、`name`、`user`、`port`、`cwd`、`env`、`on_exists` |
-| `ssh_exec` | 在会话内执行命令 | `session`、`command`、`cwd`、`timeout_s`、`enforce_timeout`、`root` |
+| `ssh_exec` | 在会话内执行命令 | `session`、`command`、`cwd`、`timeoutMs`、`timeout_s`、`enforce_timeout`、`root` |
 | `ssh_close` | 关闭一个或全部会话 | `session` / `all`、`force` |
 | `ssh_list` | 列出会话与状态 | `include_closed`、`limit` |
 | `ssh_hosts` | 列出 ssh config 里的主机别名 | `query` |
 | `ssh_install` | 构建 SSH 免密登录 | `host`、`key_type`、`key_path`、`verify_only` |
+
+**远程开发能力（11 个）**
+
+| 工具 | 作用 | 关键参数 |
+|---|---|---|
+| `ssh_kill` | 强制关闭会话，关闭前尽力 SIGHUP 远端进程组 | `session` / `all`；返回 `remote_signaled` 表明 SIGHUP 是否送达 |
+| `ssh_ls` | 列举远端目录 | `session`、`path`、`all`、`recursive`、`max_entries` |
+| `ssh_cat` | 读取远端文件 | `session`、`path`、`max_bytes`、`line_number` |
+| `ssh_write` | 写入远端文件（stdin 流式传输） | `session`、`path`、`content`、`append`、`make_dirs` |
+| `ssh_grep` | 搜索远端文件内容 | `session`、`pattern`、`path`、`fixed`、`ignore_case`、`max_matches` |
+| `ssh_glob` | 按 glob 查找远端文件 | `session`、`pattern`、`path`、`max_matches` |
+| `ssh_mkdir` | 创建远端目录 | `session`、`path`、`parents` |
+| `ssh_delete` | 删除远端文件或目录 | `session`、`path`、`recurse`、`force` |
+| `ssh_move` | 移动 / 重命名 | `session`、`source`、`dest`、`overwrite` |
+| `ssh_sync` | 远端同步到本地镜像（整树） | `session`、`paths`、`exclude`、`local`、`delete`、`max_bytes` |
+| `ssh_push` | 本地镜像推回远端 | `session`、`paths`、`exclude`、`local`、`remote`、`max_bytes` |
+
+`ssh_exec` 的超时语义：默认 120 秒本地等待预算；`timeoutMs` 可放宽，显式传 `0` 禁用本地上限（只受调用方 ctx 约束）。超时或按停止键取消时会关闭通道并向远端进程组发 `SIGHUP`，返回 `timed_out=true` 与 `killed`（信号是否送达）。
+
+`ssh_sync` 默认不删除镜像独有文件（需 `delete=true`）；体积超限整体拒绝，不做部分传输。`ssh_push` 自动排除 `.remote-ssh.json` 与占位 `README.md`。
 
 ### 会话状态机
 
@@ -165,34 +201,55 @@ ready/busy → dead → ready（generation++，保留 cwd/env/name）
 
 ### 1. 构建
 
+唯一入口在仓库根目录，产物统一输出到根目录 `dist/`：
+
 ```bash
-cd code
+./build.sh           # all：vet + test + 当前平台二进制 + 全平台分发包
+./build.sh dev       # 只构建当前平台二进制（快速迭代）
+./build.sh deploy    # 全平台交叉编译 + Unix 风格分发包 + 独立 .sha256
+./build.sh clean     # 删除 dist/
 
-# 当前平台
-make build          # -> bin/ssh-mcp
-
-# 多架构静态交叉编译
-make dist           # -> dist/ssh-mcp-linux-{amd64,arm64,armv5,armv7}
-# 或
-./build.sh linux/arm64
+# Windows 用 build.cmd，指令一致
+build.cmd dev
 ```
 
-产物与指令集版本的对应关系：
+版本号从 `internal/version/version.go` 单一来源读取，无需在脚本里指定。
+`dev` 产出当前平台二进制 `dist/ssh-mcp`（Windows 为 `dist/ssh-mcp.exe`）；
+`deploy` 只在 `dist/packages/` 留下归档与哈希，不保留交叉编译裸二进制或暂存目录。
 
-| 产物 | `GOARCH` / `GOARM` | 适用 |
-|---|---|---|
-| `ssh-mcp-linux-amd64` | `amd64` / — | x86 服务器 |
-| `ssh-mcp-linux-arm64` | `arm64` / `v8.0` | 64 位 ARM 板卡 |
-| `ssh-mcp-linux-armv5` | `arm` / `5` | 32 位 ARM 最低基线（指令集要求最低） |
-| `ssh-mcp-linux-armv7` | `arm` / `7` | 32 位 ARM，Cortex-A7 及以上 |
+分发包命名：`<产品>-<版本><阶段>-<OS>-<架构>[-<语言标签>].<扩展名>`，由环境变量控制：
 
-> 32 位 ARM 提供 `armv5` 与 `armv7` 两个版本。老板卡用 `armv5`，
-> 用 `armv7` 在 ARMv5 硬件上会 `Illegal instruction`。
+- `STAGE=alpha|beta|rc|final`（默认 `rc`）、`STAGE_NUM=1..n` 可选，`final` 不加标记
+- `LOCALE` 默认不设置：不带语言标记即表示默认中文；非中文构建设为 Unicode CLDR 下划线形式（`en_US`、`zh_Hans_CN` / `zh_Hant_TW` 可区分简繁）；`LOCALE=none` 同样省略
+
+示例：`ssh-mcp-0.5.0-rc2-linux-arm64.tar.gz`（默认中文）、`ssh-mcp-0.5.0-rc2-linux-arm64-en_US.tar.gz`。
+`-` 切顶层字段，`_` 只在语言字段内切 language/script/REGION，便于动态解析；
+BCP 47 的 `zh-Hans-CN` 因含 `-` 会与字段分隔符冲突，脚本拒绝该写法。
+
+归档目录布局：
+
+```
+bin/ssh-mcp            可执行文件（Windows 为 bin/ssh-mcp.exe，无 OS/arch 后缀）
+etc/ssh_mcp/           MCP 配置示例
+man/ssh-mcp.1          手册页
+lib/                   运行库占位
+includes/              头文件占位
+var/logs/              日志目录占位
+README.md  LICENSE     文档
+```
+
+架构仍覆盖 `linux/amd64`、`linux/arm64`、`linux/armv5`、`linux/armv7`、`windows/amd64`。
+32 位 ARM 提供 `armv5` 与 `armv7` 两个版本：老板卡用 `armv5`，
+用 `armv7` 在 ARMv5 硬件上会 `Illegal instruction`。
+
+每个归档旁有同名 `.sha256` 文件，下载方用 `sha256sum -c <归档>.sha256` 校验。
 
 ### 2. 部署到板卡
 
 ```bash
-scp dist/ssh-mcp-linux-arm64 root@172.16.40.125:/opt/ssh-mcp/ssh-mcp
+# 从仓库根目录执行：取归档内 bin/ssh-mcp，无 OS/arch 后缀
+tar -xzOf dist/packages/ssh-mcp-<版本>-rc-linux-arm64.tar.gz ./bin/ssh-mcp \
+  | ssh root@172.16.40.125 'cat > /opt/ssh-mcp/ssh-mcp'
 ssh root@172.16.40.125 'chmod +x /opt/ssh-mcp/ssh-mcp'
 ```
 
@@ -375,10 +432,8 @@ Host build
 ## 开发与测试
 
 ```bash
-make vet      # go vet
-make test     # go test ./...
-make race     # go test -race ./...
-make check    # vet + test（CI 门禁）
+./build.sh              # all：vet + test 后再构建
+cd code && go test -race ./...   # 单独跑竞态检测
 ```
 
 ### 测试分层
@@ -425,7 +480,7 @@ go run ./cmd/devcheck/mcpcheck -host dev
 | `HOST_KEY_REJECTED` | 目标机重装或 MITM，人工比对指纹后删 known_hosts 对应行 |
 | `AUTH_FAILED` | 跑 `ssh_install`，或执行返回的 `manual_command` |
 | 算法协商失败 | `legacy_compat: true` 或 `SSH_MCP_LEGACY_SSH=1` |
-| 长命令 rc=124 但远端还在跑 | 本地超时只断通道；传 `enforce_timeout: true` 用远端 `timeout` 杀掉 |
+| 长命令触发 `timed_out=true` | 默认会向远端进程组发 `SIGHUP`；检查 `killed` 字段，为 false 说明信号未送达，可用 `ssh_kill` 兜底 |
 | 板卡上 `exec format error` | 架构不匹配，重新用对应 `GOARCH` 编译 |
 
 完整排查表见 `../docs/spec.md` §10。

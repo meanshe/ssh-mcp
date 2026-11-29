@@ -327,8 +327,8 @@ func TestServeHTTPWithTokenAuth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tools/list 失败: %v", err)
 	}
-	if len(list.Tools) != 6 {
-		t.Errorf("工具总数应为 6，实际 %d", len(list.Tools))
+	if len(list.Tools) != 17 {
+		t.Errorf("工具总数应为 17，实际 %d", len(list.Tools))
 	}
 
 	// --- 4. 工具调用必须能走通 ---
@@ -485,8 +485,8 @@ func TestDaemonLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tools/list 失败: %v", err)
 	}
-	if len(list.Tools) != 6 {
-		t.Errorf("工具总数应为 6，实际 %d", len(list.Tools))
+	if len(list.Tools) != 17 {
+		t.Errorf("工具总数应为 17，实际 %d", len(list.Tools))
 	}
 	session.Close()
 

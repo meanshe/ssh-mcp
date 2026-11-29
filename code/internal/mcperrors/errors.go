@@ -32,6 +32,15 @@ const (
 	CodeKeygenFailed       Code = "KEYGEN_FAILED"
 	CodeInstallFailed      Code = "INSTALL_FAILED"
 	CodeInternal           Code = "INTERNAL"
+
+	// 文件与同步相关错误码。
+	CodeFileNotFound   Code = "FILE_NOT_FOUND"
+	CodeFileExists     Code = "FILE_EXISTS"
+	CodeFileNotDir     Code = "FILE_NOT_DIR"
+	CodeIsDir          Code = "IS_DIR"
+	CodePathNotAllowed Code = "PATH_NOT_ALLOWED"
+	CodeSizeExceeded   Code = "SIZE_EXCEEDED"
+	CodeSyncFailed     Code = "SYNC_FAILED"
 )
 
 // maxDetailLen 限制底层原文长度，避免把巨量日志灌进 MCP 返回值。

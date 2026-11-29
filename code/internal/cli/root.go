@@ -50,19 +50,28 @@ func NewRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "ssh-mcp",
 		Short: "SSH 会话管理 MCP Server",
-		Long: `ssh-mcp 是一个 SSH 会话管理 MCP Server，提供 ssh_start / ssh_exec /
-ssh_close / ssh_list / ssh_hosts / ssh_install 六个工具。
+		Long: `ssh-mcp 是一个 SSH 远程开发 MCP Server，提供 17 个工具：
+会话生命周期 ssh_start / ssh_exec / ssh_close / ssh_list / ssh_hosts / ssh_install；
+远程开发 ssh_kill / ssh_ls / ssh_cat / ssh_write / ssh_grep / ssh_glob /
+ssh_mkdir / ssh_delete / ssh_move / ssh_sync / ssh_push。
 
 典型用法：
 
-  ssh-mcp serve            # 以 stdio 传输运行，供 MCP 客户端拉起（默认）
+  ssh-mcp                  # 终端双击：自动以 HTTP 常驻并显示接入配置
+  ssh-mcp serve            # 以 stdio 传输运行，供 MCP 客户端拉起
   ssh-mcp serve --http     # 以 Streamable HTTP 传输常驻运行，用 token 鉴权
   ssh-mcp version          # 查看版本号
-  ssh-mcp token            # 生成 MCP 访问 token`,
+  ssh-mcp token            # 生成 MCP 访问 token
+
+不带参数时：stdin/stdout 都是控制台（双击 exe）则以 HTTP 常驻；
+由 MCP 客户端用管道拉起则走 stdio，保持协议通道纯净。`,
 		SilenceUsage:  true,
 		SilenceErrors: false,
-		// 不带子命令时默认跑 serve，保持与老版本 `ssh-mcp` 直跑的兼容。
+		// 不带子命令时按启动方式分流：双击走 HTTP，管道拉起走 stdio。
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if isInteractiveConsole() {
+				return runDoubleClick(cmd, gf)
+			}
 			return runServe(cmd, gf, serveOptions{})
 		},
 	}
@@ -148,7 +157,7 @@ func assemble(gf globalFlags) (*tools.Runtime, *sdk.Server, func(), error) {
 		KnownHosts: kh,
 		SSHConfig:  sshCfg,
 	}
-	srv, err := mcpframework.New(rt) // 注册 6 个工具
+	srv, err := mcpframework.New(rt) // 注册 17 个工具
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("创建 MCP Server 失败: %w", err)
 	}

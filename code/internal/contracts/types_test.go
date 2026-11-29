@@ -10,7 +10,7 @@ import (
 // 契约自洽性
 // ---------------------------------------------------------------------------
 
-// inputs 是全部工具的入参类型。
+// inputs 是全部 17 个工具的入参类型。
 func inputs() []reflect.Type {
 	return []reflect.Type{
 		reflect.TypeOf(StartInput{}),
@@ -19,10 +19,21 @@ func inputs() []reflect.Type {
 		reflect.TypeOf(ListInput{}),
 		reflect.TypeOf(HostsInput{}),
 		reflect.TypeOf(InstallInput{}),
+		reflect.TypeOf(KillInput{}),
+		reflect.TypeOf(LsInput{}),
+		reflect.TypeOf(CatInput{}),
+		reflect.TypeOf(WriteInput{}),
+		reflect.TypeOf(GrepInput{}),
+		reflect.TypeOf(GlobInput{}),
+		reflect.TypeOf(MkdirInput{}),
+		reflect.TypeOf(DeleteInput{}),
+		reflect.TypeOf(MoveInput{}),
+		reflect.TypeOf(SyncInput{}),
+		reflect.TypeOf(PushInput{}),
 	}
 }
 
-// outputs 是全部工具的出参类型。
+// outputs 是全部 17 个工具的出参类型。
 func outputs() []reflect.Type {
 	return []reflect.Type{
 		reflect.TypeOf(StartOutput{}),
@@ -31,6 +42,17 @@ func outputs() []reflect.Type {
 		reflect.TypeOf(ListOutput{}),
 		reflect.TypeOf(HostsOutput{}),
 		reflect.TypeOf(InstallOutput{}),
+		reflect.TypeOf(KillOutput{}),
+		reflect.TypeOf(LsOutput{}),
+		reflect.TypeOf(CatOutput{}),
+		reflect.TypeOf(WriteOutput{}),
+		reflect.TypeOf(GrepOutput{}),
+		reflect.TypeOf(GlobOutput{}),
+		reflect.TypeOf(MkdirOutput{}),
+		reflect.TypeOf(DeleteOutput{}),
+		reflect.TypeOf(MoveOutput{}),
+		reflect.TypeOf(SyncOutput{}),
+		reflect.TypeOf(PushOutput{}),
 	}
 }
 
@@ -52,13 +74,22 @@ func TestAllFieldsHaveTags(t *testing.T) {
 }
 
 // json tag 的字段名必须是合法的 snake_case 标识符。
+//
+// 例外：timeoutMs 是功能清单明确指定的驼峰参数名（表达"毫秒"单位，
+// 且与 timeout_s 旧字段形成清晰对照），按契约保留，不纳入 snake_case 约束。
 func TestJSONTagNamesAreSnakeCase(t *testing.T) {
+	camelCaseAllowlist := map[string]bool{
+		"ExecInput.TimeoutMs": true,
+	}
 	for _, typ := range append(inputs(), outputs()...) {
 		for i := 0; i < typ.NumField(); i++ {
 			f := typ.Field(i)
 			name := strings.Split(f.Tag.Get("json"), ",")[0]
 			if name == "" {
 				t.Errorf("%s.%s 的 json tag 缺少字段名", typ.Name(), f.Name)
+				continue
+			}
+			if camelCaseAllowlist[typ.Name()+"."+f.Name] {
 				continue
 			}
 			if name != strings.ToLower(name) {

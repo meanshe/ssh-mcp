@@ -117,13 +117,13 @@ func TestStdoutPurityOverRealProcess(t *testing.T) {
 		t.Fatalf("MCP 握手失败: %v", err)
 	}
 
-	// 握手后必须能列出 6 个工具。
+	// 握手后必须能列出 17 个工具。
 	list, err := session.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatalf("tools/list 失败: %v", err)
 	}
-	if len(list.Tools) != 6 {
-		t.Errorf("工具总数应为 6，实际 %d", len(list.Tools))
+	if len(list.Tools) != 17 {
+		t.Errorf("工具总数应为 17，实际 %d", len(list.Tools))
 	}
 
 	// 触发一次错误路径：连接必然失败的端口，覆盖错误处理与日志分支。

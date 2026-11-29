@@ -3,10 +3,10 @@
 | 项    | 值                                                        |
 | ---- | -------------------------------------------------------- |
 | 项目   | `ssh-mcp`（工作区 `E:/meanshe/ssh-mcp`）                      |
-| 版本   | v0.4.0（Go 实现已落地并通过真机验收）                                  |
-| 日期   | 2026-11-15                                               |
+| 版本   | v0.5.0（Go 实现已落地并通过真机验收）                                  |
+| 日期   | 2026-11-29                                               |
 | 状态   | **已实现**：本文定义接口与行为，实现代码位于 `code/`，已通过单元测试、集成测试与 dev 真机联调  |
-| 运行形态 | Go 静态二进制 `ssh-mcp`，MCP **stdio**（默认）或 **Streamable HTTP**（常驻）传输，无运行时依赖               |
+| 运行形态 | Go 静态二进制 `ssh-mcp`，MCP **stdio**（客户端管道拉起）或 **Streamable HTTP**（双击/常驻）传输，无运行时依赖 |
 | 参考基线 | `Z:/arm-toolkit-mcp/src/arm_debug_mcp`（目录结构 / 命名 / 实现风格） |
 | 交付位置 | 代码 `code/`，规范 `docs/spec.md`                             |
 
@@ -23,6 +23,17 @@
 > - 新增 `HostKeyAlias` 参数支持，透传到 known_hosts 记录键。
 > - 详细语义见 §5.8 与 D9。
 
+> 📌 **v0.5.0 修订**：工具集由 6 个扩展为 **17 个**，新增完整远程开发能力。
+>
+> - 新增 11 个工具：`ssh_kill`、`ssh_ls`、`ssh_cat`、`ssh_write`、`ssh_grep`、
+>   `ssh_glob`、`ssh_mkdir`、`ssh_delete`、`ssh_move`、`ssh_sync`、`ssh_push`。
+> - `ssh_exec` 本地等待预算默认 120 秒；`timeoutMs` 可放宽，显式 `0` 禁用上限。
+>   超时或取消时向远端进程组发 `SIGHUP`，并通过 PID + PGID + starttime + boot_id
+>   四元身份校验防止陈旧 PID 文件误杀复用进程。
+> - `ssh_sync` / `ssh_push` 提供本地镜像双向同步，体积超限整体拒绝；镜像独有文件默认不删。
+> - 文件工具不依赖 SFTP，shell 脚本兼容 dash / ash / bash。
+> - 详细语义见 §11 与 `code/README.md` 工具表。
+
 > 📌 **v0.4.0 修订**：新增 **cobra 命令行** 与 **HTTP 常驻传输**。
 >
 > - `internal/cli` 包提供命令树：`version` / `token` / `serve` / `stop`。
@@ -35,10 +46,10 @@
 
 ## 0. 结论先行
 
-本规格交付 **6 个工具**（4 个指定 + 2 个查询）、**1 个会话存储**、**1 个 SSH 传输抽象**、**1 个 SSH config 别名解析器**、**1 套统一错误语义**，可直接按本文编码。  
+本规格交付 **17 个工具**（6 个会话生命周期 + 11 个远程开发）、**1 个会话存储**、**1 个 SSH 传输抽象**、**1 个 SSH config 别名解析器**、**1 套统一错误语义**，可直接按本文编码。  
 **MCP 层全部交给官方成熟框架**：不自建注册表、不自建 JSON-RPC 调度、不自建 schema/协议/传输层（见 D3）。
 
-> 🟢 **实施状态（v0.4.0）**：本文描述的 Go 实现已全部落地，
+> 🟢 **实施状态（v0.5.0）**：本文描述的 Go 实现已全部落地，
 > 通过 `go build` / `go vet` / `go test` / `go test -race` 全量回归，
 > 并在 **dev 主机（`172.16.40.125`，用户 `pi`）**
 > 上完成业务层与协议层双层真机验收。
@@ -171,13 +182,14 @@
 ```
 E:/meanshe/ssh-mcp/
 ├── README.md                      # 项目入口说明
+├── build.sh                      # 统一构建入口（all/dev/deploy/clean）
+├── build.cmd                     # Windows 构建入口，指令与 build.sh 一致
+├── dist/                         # 统一产物目录（二进制 + packages/）
 ├── docs/
 │   └── spec.md                   # 本文
 ├── code/
 │   ├── go.mod                    # module github.com/meanshe/ssh-mcp
 │   ├── go.sum
-│   ├── Makefile                  # build / dist / test / race / vet / check / clean
-│   ├── build.sh                  # 多架构交叉编译脚本
 │   ├── .mcp.json.example         # MCP 客户端接入示例（stdio）
 │   ├── .mcp.json.http.example    # MCP 客户端接入示例（Streamable HTTP）
 │   ├── README.md                 # 使用文档（CLI / 工具表 / 配置 / 故障速查）
@@ -1708,6 +1720,9 @@ require (
 
 ### 7.2 交叉编译（多架构静态二进制）
 
+以下为手动编译示例；正式分发请用 `build.sh deploy`，它在临时 stage 内生成
+`bin/ssh-mcp` 并直接打包，不在 `dist/` 留下裸二进制。
+
 ```bash
 # linux/amd64（x86 服务器）
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
@@ -1731,38 +1746,56 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath \
 - `-ldflags="-s -w"` → 去符号表与调试信息。
 - 交叉编译产物在 **Windows 构建机** 上用 Git Bash / PowerShell 均可，**不需要目标机参与编译**。
 
-`build.sh` 提供批量构建：
+构建入口收敛到仓库根目录的 `build.sh`（Linux/Git Bash）与 `build.cmd`（Windows），
+两者指令语义一致，产物统一输出到根目录 `dist/`：
 
 ```bash
-./build.sh                      # 构建全部架构到 dist/
-./build.sh linux/arm64          # 只构建指定架构
+./build.sh           # all：vet + test + 当前平台二进制 + 全平台分发包
+./build.sh dev       # 只构建当前平台二进制
+./build.sh deploy    # 全平台交叉编译 + Unix 风格分发包 + 独立 .sha256
+./build.sh clean     # 删除 dist/
 ```
 
-默认架构集合：`linux/amd64` `linux/arm64` `linux/arm` `linux/armv7`。
+默认架构集合：`linux/amd64` `linux/arm64` `linux/arm` `linux/armv7` `windows/amd64`。
+`deploy` 不保留交叉编译裸二进制与暂存目录，`dist/packages/` 只留归档及同名 `.sha256`。
+归档命名：`<产品>-<版本><阶段>-<OS>-<架构>[-<语言标签>].<扩展名>`。
+阶段由 `STAGE=alpha|beta|rc|final`（默认 `rc`）与 `STAGE_NUM` 控制；
+语言标签默认省略，表示默认中文；非中文构建由 `LOCALE` 指定，采用 Unicode CLDR
+下划线 locale identifier（`en_US`），`zh_Hans_CN` / `zh_Hant_TW` 可显式带脚本码（ISO 15924）；
+`LOCALE=none` 同样省略该字段。
+`-` 切顶层字段，`_` 只在语言字段内切 language/script/REGION；
+BCP 47 的 `zh-Hans-CN` 因含 `-` 会与字段分隔符冲突，脚本拒绝该写法。
+示例：`ssh-mcp-0.5.0-rc2-linux-arm64.tar.gz`（默认中文）、`ssh-mcp-0.5.0-rc2-linux-arm64-en_US.tar.gz`。
+包内布局：`bin/`、`etc/ssh_mcp/`、`man/`、`lib/`、`includes/`、`var/logs/`；
+可执行文件固定为 `bin/ssh-mcp`（Windows 为 `bin/ssh-mcp.exe`）。
 
-| 构建目标 | `GOARCH` / `GOARM` | 产物文件名 | 说明 |
+| 构建目标 | `GOARCH` / `GOARM` | 归档平台后缀 | 说明 |
 |---|---|---|---|
-| `linux/amd64` | `amd64` / — | `ssh-mcp-linux-amd64` | x86 服务器 |
-| `linux/arm64` | `arm64` / `v8.0` | `ssh-mcp-linux-arm64` | 64 位 ARM 板卡 |
-| `linux/arm` | `arm` / `5` | `ssh-mcp-linux-armv5` | 32 位 ARM 基线，指令集要求最低 |
-| `linux/armv7` | `arm` / `7` | `ssh-mcp-linux-armv7` | 32 位 ARM，启用 ARMv7 指令集 |
+| `linux/amd64` | `amd64` / — | `linux-amd64` | x86 服务器 |
+| `linux/arm64` | `arm64` / `v8.0` | `linux-arm64` | 64 位 ARM 板卡 |
+| `linux/arm` | `arm` / `5` | `linux-armv5` | 32 位 ARM 基线，指令集要求最低 |
+| `linux/armv7` | `arm` / `7` | `linux-armv7` | 32 位 ARM，启用 ARMv7 指令集 |
 
-> **`linux/arm` 与 `linux/armv7` 必须区分**。早期 `build.sh` 的架构映射只处理 `armv7`，
+> **`linux/arm` 与 `linux/armv7` 必须区分**。早期架构映射只处理 `armv7`，
 > `arm` 分支落到了默认的 `GOARM=""`，Go 按默认值同样产出 `GOARM=7`，
 > 导致两个产物字节完全相同（MD5 一致），`linux/arm` 名义上覆盖更老的板卡，
 > 实际却带 ARMv7 指令集，老硬件上会 `Illegal instruction`。
-> 现 `linux/arm` 显式用 `GOARM=5`，产物名相应改为 `ssh-mcp-linux-armv5` 以标出指令集版本。
+> 现 `linux/arm` 显式用 `GOARM=5`，归档平台后缀相应改为 `linux-armv5` 以标出指令集版本。
 
-`Makefile` 目标：
+Windows 用 `build.cmd`，指令与 `build.sh` 相同：
 
 ```
-make build        # 构建当前平台
-make dist         # 交叉编译全部架构
-make test         # go test ./...
-make race         # go test -race ./...
-make vet          # go vet ./...
-make check        # vet + test
-make clean
+build.cmd         # all
+build.cmd dev
+build.cmd deploy
+build.cmd clean
+```
+
+单测与竞态检测可直接进入 code/ 运行：
+
+```
+cd code && go test ./...
+cd code && go test -race ./...
 ```
 
 ### 7.3 MCP 客户端配置（`.mcp.json.example`）
@@ -2353,7 +2386,7 @@ SDK 行为（源码核实）：
 
 | 模块 | 文件 | 依赖 | 个人舞台 / 可发挥点 | 状态 |
 |---|---|---|---|---|
-| M1 骨架 | `go.mod` / `cmd/ssh-mcp/main.go` | — | 退出钩子、panic 兜底、stdio 单读者约束 | ✅ 已完成（`Makefile` / `build.sh` 待补） |
+| M1 骨架 | `go.mod` / `cmd/ssh-mcp/main.go` | — | 退出钩子、panic 兜底、stdio 单读者约束 | ✅ 已完成 |
 | M2 框架装配 | `internal/mcp/framework.go` / `internal/contracts/types.go` | M1 | `AddTool` 泛型封装、错误边界 | ✅ 已完成 |
 | M3 配置 | `internal/config/config.go` | M1 | `config.env` 解析器、`${VAR}` 展开 | ✅ 已完成（`config.env.example` 待补） |
 | M4 日志 | `internal/logx/log.go` | M1 | stderr 强制、结构化字段、stdout 守卫 | ✅ 已完成 |
@@ -2364,7 +2397,7 @@ SDK 行为（源码核实）：
 | M9 别名解析 | `internal/sshconfig/sshconfig.go` | M3 | OpenSSH 语义对齐、两处刻意差异 | ✅ 已完成 |
 | M10 测试 | `code/tests/*.go` | 全部 | mock SSH 服务端、InMemory 端到端、真实 stdio 子进程、stdout 纯净旁路 tap | ✅ 已完成（7 个测试文件） |
 | M11 验收工具 | `cmd/devcheck/` / `cmd/devcheck/mcpcheck/` | 全部 | 业务层 + 协议层真机验收 | ✅ 已完成 |
-| M12 交付物 | `Makefile` / `build.sh` / `.mcp.json.example` / `README.md` | M1 | 多架构交叉编译、示例配置、文档 | ✅ 已完成 |
+| M12 交付物 | `build.sh` / `build.cmd` / `.mcp.json.example` / `README.md` | M1 | 多架构交叉编译、分发包、示例配置、文档 | ✅ 已完成（v0.5.0 收敛到根目录双入口） |
 | M13 CLI | `internal/cli/*.go` / `internal/version/version.go` | M1, M2 | cobra 命令树、版本号单一来源、token 生成与轮换 | ✅ 已完成（v0.4.0） |
 | M14 常驻传输 | `internal/cli/serve_cmd.go` / `stop_cmd.go` | M13 | Streamable HTTP + Bearer 鉴权 + 跨平台 daemon/stop | ✅ 已完成（v0.4.0） |
 
@@ -2380,7 +2413,7 @@ SDK 行为（源码核实）：
 | Q4 | 默认 `idle_ttl_s` / `max_sessions` | 1800 / 16 | 按板卡资源可下调，均为配置项，无需改代码 |
 | Q5 | 默认密钥类型 | `ed25519` | 目标板卡 sshd 版本 < 6.5 时需 `rsa`；可用 `SSH_MCP_DEFAULT_KEY_TYPE` 全局改或 `ssh_install {key_type}` 单次改 |
 | Q6 | 是否默认开启 `legacy_compat` | 默认 `false`，按需开启 | 默认开启 → 对现代设备无实质影响，但会启用 SHA-1 类算法，安全审计可能不接受 |
-| Q7 | HTTP 常驻模式是否默认开启 | 默认**关闭**，`serve` 仍走 stdio | 默认开 → 与「MCP 客户端拉起子进程」的常规用法冲突，且暴露 SSH 执行面 |
+| Q7 | HTTP 常驻模式是否默认开启 | 显式 `serve` 默认**关闭**、走 stdio；仅「无参数 + 控制台启动（双击）」自动切 HTTP | 无条件默认开 → 与「MCP 客户端拉起子进程」冲突，且暴露 SSH 执行面；管道拉起一律 stdio |
 | Q8 | HTTP 鉴权方式 | 预共享 Bearer token（`~/.config/ssh-mcp/token`） | 换 OAuth 2.1 动态注册 → 需引入授权服务器，改动量大；token 方案对局域网够用 |
 | Q9 | HTTP 默认监听地址 | `127.0.0.1:8080` | 改 `0.0.0.0` → 局域网可达，但暴露面变大，必须显式 `--addr` 才放行 |
 
