@@ -41,7 +41,7 @@ func WriteHandler(ctx context.Context, rt *Runtime, in contracts.WriteInput) (co
 	if in.MakeDirs {
 		parent := parentDir(in.Path)
 		if parent != "" && parent != "." {
-			mkScript := fmt.Sprintf("mkdir -p %s 2>&1", shellQuote(parent))
+			mkScript := fmt.Sprintf("mkdir -p %s 2>&1", quoteCwd(parent))
 			mkRes, err := execOnRemote(ctx, sess, rt.Config, mkScript, defaultFileToolTimeout, false, 4096)
 			if err != nil {
 				return failWrite(out, wrapExecError(err, sess))
@@ -53,7 +53,7 @@ func WriteHandler(ctx context.Context, rt *Runtime, in contracts.WriteInput) (co
 	}
 
 	checkScript := fmt.Sprintf(`if [ -d %s ]; then echo DIR; elif [ -e %s ]; then echo FILE; else echo MISSING; fi`,
-		shellQuote(in.Path), shellQuote(in.Path))
+		quoteCwd(in.Path), quoteCwd(in.Path))
 	check, err := execOnRemote(ctx, sess, rt.Config, checkScript, defaultFileToolTimeout, false, 256)
 	if err != nil {
 		return failWrite(out, wrapExecError(err, sess))
@@ -73,7 +73,7 @@ func WriteHandler(ctx context.Context, rt *Runtime, in contracts.WriteInput) (co
 	if in.Append {
 		redirect = ">>"
 	}
-	script := fmt.Sprintf("cat %s %s", redirect, shellQuote(in.Path))
+	script := fmt.Sprintf("cat %s %s", redirect, quoteCwd(in.Path))
 
 	res, err := execWithInput(ctx, sess, rt.Config, script, strings.NewReader(in.Content), defaultFileToolTimeout, false)
 	if err != nil {
@@ -145,7 +145,7 @@ func MkdirHandler(ctx context.Context, rt *Runtime, in contracts.MkdirInput) (co
 
 	// 先判断是否已存在：已存在时不算错误，但也不新建。
 	checkScript := fmt.Sprintf("if [ -d %s ]; then echo EXISTS; elif [ -e %s ]; then echo FILE; else echo MISSING; fi",
-		shellQuote(in.Path), shellQuote(in.Path))
+		quoteCwd(in.Path), quoteCwd(in.Path))
 	check, err := execOnRemote(ctx, sess, rt.Config, checkScript, defaultFileToolTimeout, false, 256)
 	if err != nil {
 		return failMkdir(out, wrapExecError(err, sess))
@@ -168,7 +168,7 @@ func MkdirHandler(ctx context.Context, rt *Runtime, in contracts.MkdirInput) (co
 	if in.Parents {
 		flag = "-p "
 	}
-	script := fmt.Sprintf("mkdir %s%s", flag, shellQuote(in.Path))
+	script := fmt.Sprintf("mkdir %s%s", flag, quoteCwd(in.Path))
 
 	res, err := execOnRemote(ctx, sess, rt.Config, script, defaultFileToolTimeout, false, 4096)
 	if err != nil {
@@ -228,7 +228,7 @@ func DeleteHandler(ctx context.Context, rt *Runtime, in contracts.DeleteInput) (
 	defer unlock()
 
 	checkScript := fmt.Sprintf(`if [ -d %s ]; then echo DIR; elif [ -e %s ]; then echo FILE; else echo MISSING; fi`,
-		shellQuote(in.Path), shellQuote(in.Path))
+		quoteCwd(in.Path), quoteCwd(in.Path))
 	check, err := execOnRemote(ctx, sess, rt.Config, checkScript, defaultFileToolTimeout, false, 256)
 	if err != nil {
 		return failDelete(out, wrapExecError(err, sess))
@@ -248,7 +248,7 @@ func DeleteHandler(ctx context.Context, rt *Runtime, in contracts.DeleteInput) (
 	case "DIR":
 		if !in.Recurse {
 			// 不递归时只允许删空目录，避免误删整棵目录树。
-			script := fmt.Sprintf("rmdir %s", shellQuote(in.Path))
+			script := fmt.Sprintf("rmdir %s", quoteCwd(in.Path))
 			res, err := execOnRemote(ctx, sess, rt.Config, script, defaultFileToolTimeout, false, 4096)
 			if err != nil {
 				return failDelete(out, wrapExecError(err, sess))
@@ -280,7 +280,7 @@ func DeleteHandler(ctx context.Context, rt *Runtime, in contracts.DeleteInput) (
 	if flag != "" {
 		flag = "-" + flag + " "
 	}
-	script := fmt.Sprintf("rm %s%s", flag, shellQuote(in.Path))
+	script := fmt.Sprintf("rm %s%s", flag, quoteCwd(in.Path))
 
 	res, err := execOnRemote(ctx, sess, rt.Config, script, defaultFileToolTimeout, false, 4096)
 	if err != nil {
@@ -335,7 +335,7 @@ func MoveHandler(ctx context.Context, rt *Runtime, in contracts.MoveInput) (cont
 	defer unlock()
 
 	checkScript := fmt.Sprintf("if [ -e %s ]; then echo EXISTS; else echo MISSING; fi",
-		shellQuote(in.Source))
+		quoteCwd(in.Source))
 	check, err := execOnRemote(ctx, sess, rt.Config, checkScript, defaultFileToolTimeout, false, 256)
 	if err != nil {
 		return failMove(out, wrapExecError(err, sess))
@@ -348,7 +348,7 @@ func MoveHandler(ctx context.Context, rt *Runtime, in contracts.MoveInput) (cont
 
 	// 目标已存在时：默认拒绝，避免静默覆盖；overwrite=true 时先删掉目标。
 	destCheckScript := fmt.Sprintf("if [ -e %s ]; then echo EXISTS; else echo MISSING; fi",
-		shellQuote(in.Dest))
+		quoteCwd(in.Dest))
 	destCheck, err := execOnRemote(ctx, sess, rt.Config, destCheckScript, defaultFileToolTimeout, false, 256)
 	if err != nil {
 		return failMove(out, wrapExecError(err, sess))
@@ -364,7 +364,7 @@ func MoveHandler(ctx context.Context, rt *Runtime, in contracts.MoveInput) (cont
 		//   - 目标是文件/符号链接 → rm -f，不加 -r。
 		// 直接 rm -rf 会误伤符号链接指向的目录树之外的语义，且掩盖类型错误。
 		destTypeScript := fmt.Sprintf("if [ -d %s ] && [ ! -L %s ]; then echo DIR; else echo FILE; fi",
-			shellQuote(in.Dest), shellQuote(in.Dest))
+			quoteCwd(in.Dest), quoteCwd(in.Dest))
 		typeRes, err := execOnRemote(ctx, sess, rt.Config, destTypeScript, defaultFileToolTimeout, false, 256)
 		if err != nil {
 			return failMove(out, wrapExecError(err, sess))
@@ -373,7 +373,7 @@ func MoveHandler(ctx context.Context, rt *Runtime, in contracts.MoveInput) (cont
 		if strings.TrimSpace(typeRes.Stdout) == "DIR" {
 			rmFlag = "-rf"
 		}
-		rmScript := fmt.Sprintf("rm %s %s", rmFlag, shellQuote(in.Dest))
+		rmScript := fmt.Sprintf("rm %s %s", rmFlag, quoteCwd(in.Dest))
 		rmRes, err := execOnRemote(ctx, sess, rt.Config, rmScript, defaultFileToolTimeout, false, 4096)
 		if err != nil {
 			return failMove(out, wrapExecError(err, sess))
@@ -383,7 +383,7 @@ func MoveHandler(ctx context.Context, rt *Runtime, in contracts.MoveInput) (cont
 		}
 	}
 
-	script := fmt.Sprintf("mv %s %s", shellQuote(in.Source), shellQuote(in.Dest))
+	script := fmt.Sprintf("mv %s %s", quoteCwd(in.Source), quoteCwd(in.Dest))
 
 	res, err := execOnRemote(ctx, sess, rt.Config, script, defaultFileToolTimeout, false, 4096)
 	if err != nil {

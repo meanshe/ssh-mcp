@@ -91,8 +91,12 @@ func buildGrepScript(path, pattern string, fixed, ignoreCase bool) string {
 	if ignoreCase {
 		opts += "i"
 	}
-	return fmt.Sprintf(`grep %s -- %s %s 2>/dev/null | sed 's/^\([^:]*\):\([0-9][0-9]*\):/|\\1|\\2|/' || true`,
-		opts, shellQuote(pattern), shellQuote(path))
+	// sed 脚本在 shell 单引号内，反斜杠原样传给 sed，必须用单反斜杠 \1 / \2
+	// 才是反向引用；写成 \\1 会被当成字面反斜杠+1。替换串也不能带前导 |，
+	// 否则 parseGrepMatches 按 | 切分后首段为空，path 丢失。
+	// 正确输出格式：path|line|text。
+	return fmt.Sprintf(`grep %s -- %s %s 2>/dev/null | sed 's/^\([^:]*\):\([0-9][0-9]*\):/\1|\2|/' || true`,
+		opts, shellQuote(pattern), quoteCwd(path))
 }
 
 // parseGrepMatches 解析 grep 输出。
@@ -216,7 +220,7 @@ for p do
   if [ "$m" = 0 ]; then case "$b" in %s) m=1 ;; esac; fi
   [ "$m" = 1 ] && printf "%%s\n" "$p"
 done
-' sh {} + 2>/dev/null`, shellQuote(root), shellPattern, shellPattern)
+' sh {} + 2>/dev/null`, quoteCwd(root), shellPattern, shellPattern)
 }
 
 // globToShellPattern 把 glob 模式转成 shell case 模式。

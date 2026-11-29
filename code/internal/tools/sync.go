@@ -94,11 +94,7 @@ func SyncHandler(ctx context.Context, rt *Runtime, in contracts.SyncInput) (cont
 				"用 paths 缩小范围，或调大 SSH_MCP_MAX_SYNC_BYTES").WithDetail(
 				fmt.Sprintf("已扫描 %d 个文件", len(candidates))))
 		}
-		// 绝对远端路径原样保留，不拼到 cwd；相对路径才以 cwd 为根。
-		remotePath := item.relPath
-		if !item.absolute {
-			remotePath = joinRemote(remoteRoot, item.relPath)
-		}
+		remotePath := remotePathForManifest(item, remoteRoot)
 		candidates = append(candidates, candidate{
 			relPath:    rel,
 			absPath:    filepath.Join(localDir, filepath.FromSlash(rel)),
@@ -190,7 +186,7 @@ func listRemoteFiles(
 	// relpath 相对 remoteRoot，保证本地镜像目录结构与远端一致。
 	quoted := make([]string, 0, len(roots))
 	for _, r := range roots {
-		quoted = append(quoted, shellQuote(r))
+		quoted = append(quoted, quoteCwd(r))
 	}
 
 	script := fmt.Sprintf(`for base in %s; do
@@ -265,6 +261,17 @@ func normalizeRel(p string) string {
 	return path.Clean(p)
 }
 
+// remotePathForManifest 把清单条目还原成远端可访问的真实路径。
+// 绝对路径用原始路径（含开头 '/'）；相对路径以会话 cwd 为根拼接。
+// 历史缺陷：曾用 relPath 作绝对值初值，normalizeRel 已剥掉开头 '/'，
+// 导致远端 cat 收到相对路径而报"没有那个文件或目录"。
+func remotePathForManifest(item remoteFile, remoteRoot string) string {
+	if item.absolute {
+		return item.remotePath
+	}
+	return joinRemote(remoteRoot, item.relPath)
+}
+
 // joinRemote 把远端根目录与相对路径拼起来。
 func joinRemote(root, rel string) string {
 	if rel == "" {
@@ -288,7 +295,7 @@ func downloadRemoteFile(
 	remotePath, localPath string,
 	size int64,
 ) error {
-	script := fmt.Sprintf("cat %s", shellQuote(remotePath))
+	script := fmt.Sprintf("cat %s", quoteCwd(remotePath))
 
 	// 上限：文件大小 + 64 KiB 余量，余量用于容忍 stat 精度误差。
 	limit := int(size) + 64*1024

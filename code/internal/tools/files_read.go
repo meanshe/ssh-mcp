@@ -110,7 +110,7 @@ for p do
   md=$(stat -c %%a "$p" 2>/dev/null || echo 0)
   printf "%%s|%%s|%%s|%%s\n" "$t" "$sz" "$md" "$p"
 done
-' sh {} + 2>/dev/null`, shellQuote(path), depth, shellQuote(path), boolFlag(all))
+' sh {} + 2>/dev/null`, quoteCwd(path), depth, quoteCwd(path), boolFlag(all))
 }
 
 // boolFlag 把布尔值渲染成 shell 的 1/0。
@@ -186,7 +186,7 @@ func CatHandler(ctx context.Context, rt *Runtime, in contracts.CatInput) (contra
 
 	// 先判断存在性与类型，避免把目录当成文件读出一堆乱码。
 	checkScript := fmt.Sprintf(`if [ -d %s ]; then echo DIR; elif [ -f %s ]; then echo FILE; elif [ -e %s ]; then echo OTHER; else echo MISSING; fi`,
-		shellQuote(in.Path), shellQuote(in.Path), shellQuote(in.Path))
+		quoteCwd(in.Path), quoteCwd(in.Path), quoteCwd(in.Path))
 
 	check, err := execOnRemote(ctx, sess, rt.Config, checkScript, defaultFileToolTimeout, false, 0)
 	if err != nil {
@@ -235,7 +235,7 @@ func readRemoteFile(
 	path string,
 	maxBytes int,
 ) (string, bool, error) {
-	script := fmt.Sprintf("head -c %d %s 2>/dev/null", maxBytes, shellQuote(path))
+	script := fmt.Sprintf("head -c %d %s 2>/dev/null", maxBytes, quoteCwd(path))
 	res, err := execOnRemote(ctx, sess, cfg, script, defaultFileToolTimeout, false, maxBytes+1024)
 	if err != nil {
 		return "", false, wrapExecError(err, sess)
@@ -246,7 +246,7 @@ func readRemoteFile(
 	}
 
 	// 用远端 stat 判断文件是否比读取上限更大，从而准确标记截断。
-	sizeScript := fmt.Sprintf("stat -c %%s %s 2>/dev/null || echo 0", shellQuote(path))
+	sizeScript := fmt.Sprintf("stat -c %%s %s 2>/dev/null || echo 0", quoteCwd(path))
 	sizeRes, err := execOnRemote(ctx, sess, cfg, sizeScript, defaultFileToolTimeout, false, 64)
 	total := int64(0)
 	if err == nil {

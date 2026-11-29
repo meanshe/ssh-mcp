@@ -183,3 +183,71 @@ func TestDefaultCwd(t *testing.T) {
 		t.Errorf("defaultCwd(\"/tmp\") = %q，期望 /tmp", got)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// 回归：ssh_grep 的 sed 规范化脚本
+// ---------------------------------------------------------------------------
+
+// buildGrepScript 必须输出 path|line|text，且用单反斜杠反向引用。
+// 历史缺陷：替换串写成 |\\1|\\2|（双反斜杠 + 前导 |），
+// sed 把 \\1 当字面量、前导 | 让首段为空，解析出 path="" line=0。
+func TestBuildGrepScriptNormalization(t *testing.T) {
+	got := buildGrepScript("/var/log", "ERROR", true, false)
+
+	// 反向引用必须是单反斜杠，写成 \\1 会被 sed 当字面反斜杠+1。
+	if strings.Contains(got, `\\1`) || strings.Contains(got, `\\2`) {
+		t.Errorf("sed 替换串不应出现双反斜杠反向引用，实际:\n%s", got)
+	}
+	want := `sed 's/^\([^:]*\):\([0-9][0-9]*\):/\1|\2|/'`
+	if !strings.Contains(got, want) {
+		t.Errorf("应包含正确的 sed 规范化片段 %q，实际:\n%s", want, got)
+	}
+}
+
+// parseGrepMatches 必须把 path|line|text 正确拆开；
+// 对历史缺陷输出 |\\1|\\2|line2 应彻底丢弃（path 空、行号 0）。
+func TestParseGrepMatches(t *testing.T) {
+	stdout := "/var/log/app.log|12|ERROR disk full\n/etc/hosts|3|127.0.0.1 localhost\n"
+	got := parseGrepMatches(stdout)
+	if len(got) != 2 {
+		t.Fatalf("期望 2 条匹配，实际 %d: %+v", len(got), got)
+	}
+	if got[0].Path != "/var/log/app.log" || got[0].Line != 12 || got[0].Text != "ERROR disk full" {
+		t.Errorf("第 1 条解析错误: %+v", got[0])
+	}
+	if got[1].Path != "/etc/hosts" || got[1].Line != 3 || got[1].Text != "127.0.0.1 localhost" {
+		t.Errorf("第 2 条解析错误: %+v", got[1])
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 回归：文件工具路径的 ~ 展开
+// ---------------------------------------------------------------------------
+
+// buildLsScript / buildGrepScript / buildGlobScript 的 path 都必须经 quoteCwd，
+// 否则单引号阻断 tilde 展开，把字面 "~/..." 当目录名，导致默认 cwd 下工具全失败。
+func TestFileToolPathsExpandTilde(t *testing.T) {
+	ls := buildLsScript("~", false, false)
+	if strings.Contains(ls, `'/tmp'`) || strings.Contains(ls, `'~'`) {
+		t.Errorf("buildLsScript 不应把 ~ 用单引号包成字面量，实际:\n%s", ls)
+	}
+	if !strings.Contains(ls, `"$HOME"`) {
+		t.Errorf("buildLsScript 应把 ~ 展开为 $HOME，实际:\n%s", ls)
+	}
+
+	grep := buildGrepScript("~/logs", "x", false, false)
+	if strings.Contains(grep, `'~/logs'`) {
+		t.Errorf("buildGrepScript 应展开 ~/logs，实际:\n%s", grep)
+	}
+	if !strings.Contains(grep, `"$HOME"/'logs'`) {
+		t.Errorf("buildGrepScript 应把 ~/logs 展开为 $HOME/'logs'，实际:\n%s", grep)
+	}
+
+	glob := buildGlobScript("~", "*.go")
+	if strings.Contains(glob, `'~'`) {
+		t.Errorf("buildGlobScript 不应把 ~ 用单引号包成字面量，实际:\n%s", glob)
+	}
+	if !strings.Contains(glob, `"$HOME"`) {
+		t.Errorf("buildGlobScript 应把 ~ 展开为 $HOME，实际:\n%s", glob)
+	}
+}

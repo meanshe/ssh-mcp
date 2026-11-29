@@ -205,7 +205,7 @@ func uploadLocalFile(
 	// 远端父目录必须先建好，否则 cat 重定向会失败。
 	// 相对文件名（无 /）的 parentDir 返回 ""，无需创建。
 	if parent := parentDir(remotePath); parent != "" && parent != "/" {
-		mkScript := fmt.Sprintf("mkdir -p %s 2>&1", shellQuote(parent))
+		mkScript := fmt.Sprintf("mkdir -p %s 2>&1", quoteCwd(parent))
 		mkRes, err := execOnRemote(ctx, sess, cfg, mkScript, defaultFileToolTimeout, false, 4096)
 		if err != nil {
 			return err
@@ -215,7 +215,7 @@ func uploadLocalFile(
 		}
 	}
 
-	script := fmt.Sprintf("cat > %s", shellQuote(remotePath))
+	script := fmt.Sprintf("cat > %s", quoteCwd(remotePath))
 	res, err := execWithInput(ctx, sess, cfg, script, f, defaultFileToolTimeout, true)
 	if err != nil {
 		return err
