@@ -12,9 +12,9 @@
 #   INSTALL=0     跳过自动安装
 #
 # 分发包命名：<产品>-<版本><阶段>-<OS>-<架构>[-<语言标签>].<扩展名>
-#   阶段：STAGE=alpha|beta|rc|final（默认 rc），STAGE_NUM=1..n 可选
+#   阶段：STAGE=alpha|beta|rc|final（默认 final，正式版无标记），STAGE_NUM=1..n 可选
 #   语言：默认不带标记即为中文；非中文设 LOCALE=en_US 等 CLDR 下划线形式；LOCALE=none 亦省略
-# 例：ssh-mcp-0.5.0-rc2-linux-amd64.tar.gz（默认中文）
+# 例：ssh-mcp-1.0.0-linux-amd64.tar.gz（默认中文）
 # 解析：- 切顶层字段，_ 只在语言字段内切 language/script/REGION
 set -euo pipefail
 
@@ -26,7 +26,7 @@ VERSION="$(sed -n 's/^var Version = "\([^"]*\)"/\1/p' "$CODE/internal/version/ve
 LDFLAGS="-s -w -X github.com/meanshe/ssh-mcp/internal/version.Version=$VERSION"
 PLATFORMS="${PLATFORMS:-linux/amd64 linux/arm64 linux/arm linux/armv7 windows/amd64}"
 
-STAGE="$(printf '%s' "${STAGE:-rc}" | tr '[:upper:]' '[:lower:]')"
+STAGE="$(printf '%s' "${STAGE:-final}" | tr '[:upper:]' '[:lower:]')"
 STAGE_NUM="${STAGE_NUM:-}"
 TAG=""
 case "$STAGE" in
@@ -91,7 +91,7 @@ make_layout() {
   : > "$stage/includes/.gitkeep"
   : > "$stage/var/logs/.gitkeep"
   cat > "$stage/man/ssh-mcp.1" <<MAN
-.TH SSH-MCP 1 "2026-11-29" "ssh-mcp $VERSION" "User Commands"
+.TH SSH-MCP 1 "2026-12-16" "ssh-mcp $VERSION" "User Commands"
 .SH NAME
 ssh-mcp \- SSH session manager for Model Context Protocol
 .SH SYNOPSIS

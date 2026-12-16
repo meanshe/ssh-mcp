@@ -6,13 +6,13 @@
 //
 // 编译期注入方式：
 //
-//	go build -ldflags "-X github.com/meanshe/ssh-mcp/internal/version.Version=0.5.0"
+//	go build -ldflags "-X github.com/meanshe/ssh-mcp/internal/version.Version=1.0.0"
 package version
 
 // Version 是 ssh-mcp 的版本号。
 //
 // 未注入时回落到下面的默认值。
-var Version = "0.5.0"
+var Version = "1.0.0"
 
 // Commit 是构建时的 git commit，由 -ldflags 注入。
 var Commit = "dev"

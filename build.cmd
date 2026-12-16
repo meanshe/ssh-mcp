@@ -9,7 +9,7 @@ rem   build.cmd clean     -> remove dist\
 rem Install: auto-install current-platform package after deploy.
 rem   INSTALL_ROOT  default D:\workbench\apps\ssh-mcp
 rem   INSTALL=0     skip auto install
-rem Stage: STAGE=alpha|beta|rc|final (default rc), STAGE_NUM=1..n
+rem Stage: STAGE=alpha|beta|rc|final (default final, no suffix), STAGE_NUM=1..n
 rem Package name: <product>-<version><stage>-<os>-<arch>[-<locale>].<ext>
 rem Locale: omitted by default (= default Chinese); set LOCALE=en_US for non-Chinese builds.
 rem CLDR underscore form (zh_CN, zh_Hans_CN, en_US); LOCALE=none also omits it.
@@ -24,7 +24,7 @@ set "VERSION=%VERSION:"=%"
 set "LDFLAGS=-s -w -X github.com/meanshe/ssh-mcp/internal/version.Version=%VERSION%"
 
 set "STAGE=%STAGE%"
-if "%STAGE%"=="" set "STAGE=rc"
+if "%STAGE%"=="" set "STAGE=final"
 set "STAGE_NUM=%STAGE_NUM%"
 set "TAG="
 if /i "%STAGE%"=="alpha" set "TAG=-alpha%STAGE_NUM%"
@@ -154,7 +154,7 @@ copy /y "%ROOT%LICENSE" "%STAGE_DIR%\" >nul
 type nul > "%STAGE_DIR%\lib\.gitkeep"
 type nul > "%STAGE_DIR%\includes\.gitkeep"
 type nul > "%STAGE_DIR%\var\logs\.gitkeep"
-> "%STAGE_DIR%\man\ssh-mcp.1" echo .TH SSH-MCP 1 "2026-11-29" "ssh-mcp %VERSION%" "User Commands"
+> "%STAGE_DIR%\man\ssh-mcp.1" echo .TH SSH-MCP 1 "2026-12-16" "ssh-mcp %VERSION%" "User Commands"
 >> "%STAGE_DIR%\man\ssh-mcp.1" echo .SH NAME
 >> "%STAGE_DIR%\man\ssh-mcp.1" echo ssh-mcp - SSH session manager for Model Context Protocol
 >> "%STAGE_DIR%\man\ssh-mcp.1" echo .SH SYNOPSIS

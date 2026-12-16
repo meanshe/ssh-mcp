@@ -42,9 +42,9 @@ Linux 装到 `/opt/ssh-mcp`；安装时先 `cd` 到安装根再解包，只覆�
 
 分发包命名：`<产品>-<版本><阶段>-<OS>-<架构>[-<语言标签>].<扩展名>`。
 
-- 阶段：`STAGE=alpha|beta|rc|final`（默认 `rc`）、`STAGE_NUM=1..n`
+- 阶段：`STAGE=alpha|beta|rc|final`（默认 `final`，正式版无标记）、`STAGE_NUM=1..n`
 - 语言：默认不带标记即表示默认中文；非中文构建设 `LOCALE=en_US` 等 CLDR 下划线形式，`zh_Hans_CN` 可区分简繁
-- 示例：`ssh-mcp-0.5.0-rc2-linux-amd64.tar.gz`（默认中文）、`ssh-mcp-0.5.0-rc2-linux-amd64-en_US.tar.gz`
+- 示例：`ssh-mcp-1.0.0-linux-amd64.tar.gz`（正式版，默认中文）、`ssh-mcp-1.0.0-rc2-linux-amd64-en_US.tar.gz`（候选版）
 
 `-` 切顶层字段，`_` 只在语言字段内切 language/script/REGION，便于动态解析。包内目录为
 `bin/`、`etc/ssh_mcp/`、`man/`、`lib/`、`includes/`、`var/logs/`，

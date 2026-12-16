@@ -3,8 +3,8 @@
 | 项    | 值                                                        |
 | ---- | -------------------------------------------------------- |
 | 项目   | `ssh-mcp`（工作区 `E:/meanshe/ssh-mcp`）                      |
-| 版本   | v0.5.0（Go 实现已落地并通过真机验收）                                  |
-| 日期   | 2026-11-29                                               |
+| 版本   | v1.0.0（正式版，Go 实现已落地并通过真机验收）                             |
+| 日期   | 2026-12-16                                               |
 | 状态   | **已实现**：本文定义接口与行为，实现代码位于 `code/`，已通过单元测试、集成测试与 dev 真机联调  |
 | 运行形态 | Go 静态二进制 `ssh-mcp`，MCP **stdio**（客户端管道拉起）或 **Streamable HTTP**（双击/常驻）传输，无运行时依赖 |
 | 参考基线 | `Z:/arm-toolkit-mcp/src/arm_debug_mcp`（目录结构 / 命名 / 实现风格） |
@@ -49,7 +49,7 @@
 本规格交付 **17 个工具**（6 个会话生命周期 + 11 个远程开发）、**1 个会话存储**、**1 个 SSH 传输抽象**、**1 个 SSH config 别名解析器**、**1 套统一错误语义**，可直接按本文编码。  
 **MCP 层全部交给官方成熟框架**：不自建注册表、不自建 JSON-RPC 调度、不自建 schema/协议/传输层（见 D3）。
 
-> 🟢 **实施状态（v0.5.0）**：本文描述的 Go 实现已全部落地，
+> 🟢 **实施状态（v1.0.0 正式版）**：本文描述的 Go 实现已全部落地，
 > 通过 `go build` / `go vet` / `go test` / `go test -race` 全量回归，
 > 并在 **dev 主机（`172.16.40.125`，用户 `pi`）**
 > 上完成业务层与协议层双层真机验收。
@@ -1759,13 +1759,13 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath \
 默认架构集合：`linux/amd64` `linux/arm64` `linux/arm` `linux/armv7` `windows/amd64`。
 `deploy` 不保留交叉编译裸二进制与暂存目录，`dist/packages/` 只留归档及同名 `.sha256`。
 归档命名：`<产品>-<版本><阶段>-<OS>-<架构>[-<语言标签>].<扩展名>`。
-阶段由 `STAGE=alpha|beta|rc|final`（默认 `rc`）与 `STAGE_NUM` 控制；
+阶段由 `STAGE=alpha|beta|rc|final`（默认 `final`，正式版无标记）与 `STAGE_NUM` 控制；
 语言标签默认省略，表示默认中文；非中文构建由 `LOCALE` 指定，采用 Unicode CLDR
 下划线 locale identifier（`en_US`），`zh_Hans_CN` / `zh_Hant_TW` 可显式带脚本码（ISO 15924）；
 `LOCALE=none` 同样省略该字段。
 `-` 切顶层字段，`_` 只在语言字段内切 language/script/REGION；
 BCP 47 的 `zh-Hans-CN` 因含 `-` 会与字段分隔符冲突，脚本拒绝该写法。
-示例：`ssh-mcp-0.5.0-rc2-linux-arm64.tar.gz`（默认中文）、`ssh-mcp-0.5.0-rc2-linux-arm64-en_US.tar.gz`。
+示例：`ssh-mcp-1.0.0-linux-arm64.tar.gz`（正式版，默认中文）、`ssh-mcp-1.0.0-rc2-linux-arm64-en_US.tar.gz`（候选版）。
 包内布局：`bin/`、`etc/ssh_mcp/`、`man/`、`lib/`、`includes/`、`var/logs/`；
 可执行文件固定为 `bin/ssh-mcp`（Windows 为 `bin/ssh-mcp.exe`）。
 

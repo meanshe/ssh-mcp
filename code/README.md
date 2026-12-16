@@ -27,14 +27,14 @@ ssh-mcp [命令] [参数]
 
 ```bash
 $ ssh-mcp version
-ssh-mcp 0.5.0
+ssh-mcp 1.0.0
   commit:     abc1234
-  build_time: 2026-11-15T08:00:00Z
+  build_time: 2026-12-16T08:00:00Z
   go:         go1.26.8
   platform:   linux/arm64
 
 $ ssh-mcp version --short
-0.5.0
+1.0.0
 ```
 
 版本号、commit、构建时间由编译期 `-ldflags` 注入（见 `Makefile`），
@@ -219,10 +219,10 @@ build.cmd dev
 
 分发包命名：`<产品>-<版本><阶段>-<OS>-<架构>[-<语言标签>].<扩展名>`，由环境变量控制：
 
-- `STAGE=alpha|beta|rc|final`（默认 `rc`）、`STAGE_NUM=1..n` 可选，`final` 不加标记
+- `STAGE=alpha|beta|rc|final`（默认 `final`，正式版无标记）、`STAGE_NUM=1..n` 可选，`final` 不加标记
 - `LOCALE` 默认不设置：不带语言标记即表示默认中文；非中文构建设为 Unicode CLDR 下划线形式（`en_US`、`zh_Hans_CN` / `zh_Hant_TW` 可区分简繁）；`LOCALE=none` 同样省略
 
-示例：`ssh-mcp-0.5.0-rc2-linux-arm64.tar.gz`（默认中文）、`ssh-mcp-0.5.0-rc2-linux-arm64-en_US.tar.gz`。
+示例：`ssh-mcp-1.0.0-linux-arm64.tar.gz`（正式版，默认中文）、`ssh-mcp-1.0.0-rc2-linux-arm64-en_US.tar.gz`（候选版）。
 `-` 切顶层字段，`_` 只在语言字段内切 language/script/REGION，便于动态解析；
 BCP 47 的 `zh-Hans-CN` 因含 `-` 会与字段分隔符冲突，脚本拒绝该写法。
 
