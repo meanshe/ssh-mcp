@@ -120,6 +120,15 @@ if not defined IARC (
 )
 echo ==^> install windows/amd64 -^> %INSTALL_ROOT%
 if not exist "%INSTALL_ROOT%" mkdir "%INSTALL_ROOT%"
+rem Check target exe is not locked by a running MCP service before replacing it.
+set "LOCKED="
+if exist "%INSTALL_ROOT%\bin\%PRODUCT%.exe" (
+  2>nul (>>"%INSTALL_ROOT%\bin\%PRODUCT%.exe" echo.) || set "LOCKED=1"
+)
+if defined LOCKED (
+  echo     -^> target exe is locked by a running process; skip install, archive is ready
+  exit /b 0
+)
 for %%d in (bin etc man lib includes) do if exist "%INSTALL_ROOT%\%%d" rmdir /s /q "%INSTALL_ROOT%\%%d"
 pushd "%INSTALL_ROOT%"
 tar -xf "%IARC%"

@@ -216,7 +216,12 @@ func uploadLocalFile(
 	}
 
 	script := fmt.Sprintf("cat > %s", quoteCwd(remotePath))
-	res, err := execWithInput(ctx, sess, cfg, script, f, defaultFileToolTimeout, true)
+	// wrap 必须为 false：进程组包装把命令放进后台子 shell，
+	// busybox ash / dash 会把后台作业的 stdin 重定向到 /dev/null，
+	// 导致远端 cat 读到 EOF、写出 0 字节文件却返回 rc=0（假成功）。
+	// 文件上传的内容由 stdin 流式送入，不能被 wrapper 吞掉；
+	// 超时取消由 ExecWithInput 的 ctx/timeout 分支负责，无需进程组包装。
+	res, err := execWithInput(ctx, sess, cfg, script, f, defaultFileToolTimeout, false)
 	if err != nil {
 		return err
 	}

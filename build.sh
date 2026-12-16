@@ -205,6 +205,25 @@ cmd_install() {
 
   echo "==> install ${goos}/${suffix} -> $INSTALL_ROOT"
   mkdir -p "$INSTALL_ROOT"
+  # 安装前检查目标二进制是否被占用（Windows 上 MCP 服务进程持有 exe 时，
+  # 清理/解压会 PermissionError 并卡住整个 deploy）。占用则跳过安装，
+  # 打包产物已经生成，服务可稍后手动替换。
+  if ! python3 - "$INSTALL_ROOT" <<'PY'
+import os, sys
+root = sys.argv[1]
+exe = os.path.join(root, "bin", "ssh-mcp.exe" if os.name == "nt" else "ssh-mcp")
+if os.path.exists(exe):
+    try:
+        with open(exe, "r+b"):
+            pass
+    except OSError:
+        sys.exit(1)
+sys.exit(0)
+PY
+  then
+    echo "    -> 目标二进制被占用（MCP 服务运行中），跳过安装；归档已生成"
+    return 0
+  fi
   # 只清理受管目录，var/ 下的用户数据（如 var/lib/ssh-mcp/skills）保持不变。
   python3 - "$INSTALL_ROOT" <<'PY'
 import os, shutil, sys
